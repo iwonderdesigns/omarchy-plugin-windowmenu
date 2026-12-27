@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "iwonderdesigns.windowmenu",
+  "name": "Window Menu",
+  "version": "1.0.0",
+  "author": "iwonderdesigns",
+  "description": "A hotkey menu over the active window: move, minimize, full screen, close",
+  "kinds": ["overlay"],
+  "keepLoaded": true,
+  "entryPoints": { "overlay": "WindowMenu.qml" }
+}

@@ -1,0 +1,13 @@
+{
+  "moveToWorkspace": "Move to Workspace",
+  "moveToScreen": "Move to Screen",
+  "minimize": "Minimize",
+  "fullscreen": "Full Screen",
+  "exitFullscreen": "Exit Full Screen",
+  "close": "Close",
+  "workspace": "Workspace %1",
+  "windows": { "one": "%1 window", "other": "%1 windows" },
+  "builtIn": "Built-in display",
+  "onlyScreen": "Only one",
+  "dockOff": "The dock is off, so a minimized window would have nowhere to go"
+}
