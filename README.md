@@ -1,8 +1,10 @@
 # Window Menu for Omarchy
 
-Press **Super+Shift+E** for a menu over the active window:
+Press **Super+Shift+E** for a radial menu over the active window:
 
-| Row | Key | What it does |
+<img src="docs/screenshots/actions.png" width="480" alt="The menu: a ring of five actions around the window's title">
+
+| Segment | Key | What it does |
 |---|---|---|
 | Move to Workspace | W, then 1–9 or 0 | Moves the window to one of its monitor's ten workspaces and follows it |
 | Move to Screen | S, then 1–9 | Moves it to the workspace another monitor is showing. Greyed out with a single monitor |
@@ -10,7 +12,13 @@ Press **Super+Shift+E** for a menu over the active window:
 | Full Screen | F | Toggles full screen |
 | Close | C | Closes the window |
 
-Arrow keys, Enter and the mouse work too. Esc goes back a level, and the shortcut pressed again closes the menu.
+Workspaces and screens open in a second ring around the first:
+
+| Move to Workspace | Move to Screen |
+|---|---|
+| ![Ten workspaces in a ring around the actions](docs/screenshots/workspaces.png) | ![Three screens fanned out beside Move to Screen](docs/screenshots/screens.png) |
+
+The mouse works too, as do the arrow keys: Left and Right go round a ring, Up moves out to the second ring and Down back in, and Enter chooses. Esc or a click in the middle goes back a level. The shortcut pressed again, or a click outside, closes the menu.
 
 ## Install
 

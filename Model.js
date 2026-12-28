@@ -72,6 +72,44 @@ function isInternal(name) {
   return /^(eDP|LVDS|DSI)/.test(name)
 }
 
+// --- Ring geometry ----------------------------------------------------------
+// Angles are in degrees, clockwise from the right, so -90 is the top. A ring's
+// start is the middle of its first segment.
+
+function polar(center, radius, angle) {
+  var radians = angle * Math.PI / 180
+  return { x: center + radius * Math.cos(radians), y: center + radius * Math.sin(radians) }
+}
+
+// The outer ring: all the way round from the top when it is full, otherwise a
+// fan around the segment that opened it.
+function outerRing(count, parentAngle) {
+  var sweep = Math.min(36, 360 / Math.max(1, count))
+  return { sweep: sweep, start: count * sweep >= 360 ? -90 : parentAngle - (count - 1) / 2 * sweep }
+}
+
+// The segment in the direction of (dx, dy) from the middle; -1 when none is.
+function segmentAt(dx, dy, start, sweep, count) {
+  var angle = Math.atan2(dy, dx) * 180 / Math.PI
+  var index = Math.floor((((angle - start + sweep / 2) % 360 + 360) % 360) / sweep)
+  return index < count ? index : -1
+}
+
+// An SVG path for one segment, drawn short of its neighbours by an even gap.
+function segmentPath(center, inner, outer, angle, sweep, gap) {
+  if (!(inner > gap) || !(outer > inner)) return ""
+  function at(radius, side) {
+    var trim = Math.asin(gap / 2 / radius) * 180 / Math.PI
+    var point = polar(center, radius, angle + side * (sweep / 2 - trim))
+    return point.x.toFixed(3) + " " + point.y.toFixed(3)
+  }
+  var large = sweep > 180 ? 1 : 0
+  return "M " + at(inner, -1) + " L " + at(outer, -1)
+    + " A " + outer + " " + outer + " 0 " + large + " 1 " + at(outer, 1)
+    + " L " + at(inner, 1)
+    + " A " + inner + " " + inner + " 0 " + large + " 0 " + at(inner, -1) + " Z"
+}
+
 // --- Lua for Hyprland.dispatch ---------------------------------------------
 
 function target(address) {
@@ -106,6 +144,7 @@ if (typeof module !== "undefined") {
     normalizeShortcut: normalizeShortcut, parseShortcut: parseShortcut, validAddress: validAddress,
     parseWindow: parseWindow, parseBlocks: parseBlocks, blockFor: blockFor, monitorLabel: monitorLabel,
     isInternal: isInternal, validMonitor: validMonitor, moveToWorkspace: moveToWorkspace,
-    moveToMonitor: moveToMonitor, toggleFullscreen: toggleFullscreen, closeWindow: closeWindow
+    moveToMonitor: moveToMonitor, toggleFullscreen: toggleFullscreen, closeWindow: closeWindow,
+    polar: polar, outerRing: outerRing, segmentAt: segmentAt, segmentPath: segmentPath
   }
 }

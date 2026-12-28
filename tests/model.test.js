@@ -45,3 +45,29 @@ test("monitor names", () => {
   assert.ok(M.validMonitor("HDMI-A-1"))
   assert.ok(!M.validMonitor('x" })'))
 })
+
+test("pointing at a ring finds the segment in that direction", () => {
+  const root = (dx, dy) => M.segmentAt(dx, dy, -90, 72, 5)
+  assert.equal(root(0, -10), 0)
+  assert.equal(root(-1, -10), 0)
+  assert.equal(root(10, 0), 1)
+  assert.equal(root(-10, 0), 4)
+  for (let i = 0; i < 10; i++) {
+    const p = M.polar(0, 100, -90 + i * 36)
+    assert.equal(M.segmentAt(p.x, p.y, -90, 36, 10), i)
+  }
+})
+
+test("the outer ring is full for workspaces and a fan for screens", () => {
+  assert.deepEqual(M.outerRing(10, -18), { sweep: 36, start: -90 })
+  assert.deepEqual(M.outerRing(3, -18), { sweep: 36, start: -54 })
+  const at = (angle) => { const p = M.polar(0, 9, angle); return M.segmentAt(p.x, p.y, -54, 36, 3) }
+  assert.deepEqual([-54, -18, 18, 90, 180].map(at), [0, 1, 2, -1, -1])
+})
+
+test("segment paths", () => {
+  assert.equal(M.segmentPath(0, 0, 0, 0, 72, 6), "")
+  const path = M.segmentPath(100, 40, 90, -90, 72, 6)
+  assert.match(path, /^M .* Z$/)
+  assert.ok(!path.includes("NaN"))
+})

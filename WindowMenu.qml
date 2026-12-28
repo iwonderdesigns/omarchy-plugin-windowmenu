@@ -8,7 +8,8 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// A menu over the active window. The shortcut summons it, and again to close.
+// A radial menu over the active window: actions in a ring, and the workspaces or
+// screens to move to in a second ring around it. The shortcut summons it, and again to close.
 // The window is looked up once, on opening, and every action names it by
 // address, so nothing that takes focus meanwhile can be hit instead.
 //
@@ -191,6 +192,12 @@ Item {
     root.openSub = row.submenu && row.available ? row.id : ""
   }
 
+  function pointSub(index) {
+    hoverSwitch.stop()
+    root.inSub = true
+    root.subIndex = index
+  }
+
   Timer {
     id: hoverSwitch
     property int index: 0
@@ -283,33 +290,45 @@ Item {
 
   PointerMoveGate { id: pointerGate; referenceItem: panel.contentItem }
 
-  component Card: BorderSurface {
-    default property alias rows: column.data
-    readonly property real rowsY: contentTopInset
-    height: column.implicitHeight + contentTopInset + contentBottomInset
-    radius: Style.cornerRadius
-    color: Commons.Color.menu.background
-    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Math.max(1, Style.space(2)))
-    padding: Style.spacing.md
-
-    MouseArea { anchors.fill: parent }
-    Column {
-      id: column
-      x: parent.contentLeftInset
-      y: parent.contentTopInset
-      width: parent.width - parent.contentLeftInset - parent.contentRightInset
-    }
-  }
-
   OverlayWindow {
     id: panel
     shown: root.opened
     WlrLayershell.namespace: "omarchy-windowmenu"
 
+    // One pointer area for everything: segments are told apart by angle and
+    // distance from the middle, and anywhere outside the rings dismisses.
     MouseArea {
+      id: pointer
+      property var hit: ({ ring: "", index: -1 })
+      property var pressedHit: null
+      readonly property var row: hit.ring === "root" ? root.rootRows[hit.index]
+        : hit.ring === "sub" ? root.subRows[hit.index] : null
       anchors.fill: parent
+      hoverEnabled: true
       acceptedButtons: Qt.AllButtons
-      onPressed: root.dismiss()
+      cursorShape: row && row.available ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+      onPositionChanged: function(mouse) {
+        hit = menu.hitTest(mouse.x, mouse.y)
+        if (!pointerGate.moved(pointer, mouse)) return
+        if (hit.ring === "root") root.pointRoot(hit.index)
+        else {
+          hoverSwitch.stop()
+          if (hit.ring === "sub") root.pointSub(hit.index)
+        }
+      }
+      onPressed: function(mouse) {
+        pressedHit = menu.hitTest(mouse.x, mouse.y)
+        if (pressedHit.ring === "") root.dismiss()
+      }
+      onClicked: function(mouse) {
+        var at = menu.hitTest(mouse.x, mouse.y)
+        if (mouse.button !== Qt.LeftButton || !pressedHit
+          || at.ring !== pressedHit.ring || at.index !== pressedHit.index) return
+        if (at.ring === "root") root.chooseRoot(at.index)
+        else if (at.ring === "sub") root.chooseSub(at.index)
+        else if (at.ring === "hub" && root.openSub) root.leaveSub()
+      }
     }
 
     Item {
@@ -322,15 +341,15 @@ Item {
       function clampY(y, height) { return Math.round(Math.max(margin, Math.min(panel.height - height - margin, y))) }
 
       Keys.onPressed: function(event) {
-        var key = Util.readingKey(event)
+        var key = event.key  // not readingKey: clockwise is the same in every language
         event.accepted = true
         if (key === Qt.Key_Escape) {
           if (root.inSub) root.leaveSub()
           else root.dismiss()
-        } else if (key === Qt.Key_Down || key === Qt.Key_Tab) root.step(1)
-        else if (key === Qt.Key_Up || key === Qt.Key_Backtab) root.step(-1)
-        else if (key === Qt.Key_Left) { if (root.inSub) root.leaveSub() }
-        else if (key === Qt.Key_Right) {
+        } else if (key === Qt.Key_Right || key === Qt.Key_Tab) root.step(1)
+        else if (key === Qt.Key_Left || key === Qt.Key_Backtab) root.step(-1)
+        else if (key === Qt.Key_Down) { if (root.inSub) root.leaveSub() }
+        else if (key === Qt.Key_Up) {
           if (!root.inSub && root.rootRows[root.rootIndex].submenu) root.chooseRoot(root.rootIndex)
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
           if (event.isAutoRepeat) return
@@ -344,77 +363,104 @@ Item {
         }
       }
 
-      Card {
-        id: card
+      Item {
+        id: menu
         readonly property var win: root.target || ({ x: 0, y: 0, width: 0, height: 0 })
-        width: Style.space(270)
-        x: keyCatcher.clampX(win.x - (root.monitor ? root.monitor.x : 0) + (win.width - width) / 2, width)
-        y: keyCatcher.clampY(win.y - (root.monitor ? root.monitor.y : 0) + (win.height - height) / 2, height)
+        readonly property real hubRadius: Style.space(62)
+        readonly property real rootInner: Style.space(68)
+        readonly property real rootOuter: Style.space(164)
+        readonly property real subInner: Style.space(170)
+        readonly property real subOuter: Style.space(272)
+        readonly property real rootSweep: 360 / root.rootRows.length
+        readonly property var subRing: Model.outerRing(root.subRows.length, -90 + root.rootIndex * rootSweep)
+        // Sized for both rings, so opening the outer one moves nothing.
+        readonly property real shrink: Math.min(1, Math.max(0.1,
+          (Math.min(panel.width, panel.height) - 2 * keyCatcher.margin) / width))
+        readonly property real inset: width * (1 - shrink) / 2
 
-        Text {
-          width: parent.width
-          height: Style.space(28)
-          leftPadding: Style.spacing.controlPaddingX
-          rightPadding: Style.spacing.controlPaddingX
-          verticalAlignment: Text.AlignVCenter
-          textFormat: Text.PlainText
-          text: root.target ? root.target.title : ""
-          color: Commons.Color.menu.text
-          opacity: 0.6
-          elide: Text.ElideRight
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+        width: subOuter * 2 + Style.space(2)
+        height: width
+        scale: shrink
+        x: keyCatcher.clampX(win.x - (root.monitor ? root.monitor.x : 0) + win.width / 2 - width * shrink / 2, width * shrink) - inset
+        y: keyCatcher.clampY(win.y - (root.monitor ? root.monitor.y : 0) + win.height / 2 - height * shrink / 2, height * shrink) - inset
+
+        // What is at a point of the panel: ring "hub", "root", "sub", or "" outside.
+        function hitTest(px, py) {
+          var point = menu.mapFromItem(pointer, px, py)
+          var dx = point.x - width / 2
+          var dy = point.y - height / 2
+          var distance = Math.hypot(dx, dy)
+          if (distance < rootInner) return { ring: "hub", index: -1 }
+          if (distance <= rootOuter)
+            return { ring: "root", index: Model.segmentAt(dx, dy, -90, rootSweep, root.rootRows.length) }
+          if (root.openSub && distance <= subOuter) {
+            var index = Model.segmentAt(dx, dy, subRing.start, subRing.sweep, root.subRows.length)
+            if (index >= 0) return { ring: "sub", index: index }
+          }
+          return { ring: "", index: -1 }
         }
 
         Repeater {
-          id: rootRepeater
           model: root.rootRows
-          delegate: MenuRow {
+          delegate: MenuSegment {
             required property int index
             required property var modelData
             icon: modelData.icon
             text: modelData.text
             detail: modelData.note || modelData.key
-            submenu: !!modelData.submenu
-            submenuBefore: subCard.before
             available: modelData.available
             selected: index === root.rootIndex
-            gate: pointerGate
-            onPointed: root.pointRoot(index)
-            onTriggered: root.chooseRoot(index)
+            innerRadius: menu.rootInner
+            outerRadius: menu.rootOuter
+            angle: -90 + index * menu.rootSweep
+            sweep: menu.rootSweep
+            labelWidth: Style.space(92)
           }
         }
-      }
-
-      Card {
-        id: subCard
-        readonly property bool fitsAfter: card.x + card.width + width + keyCatcher.margin <= panel.width
-        readonly property bool fitsBefore: card.x - width - keyCatcher.margin >= 0
-        readonly property bool before: Commons.I18n.rightToLeft ? fitsBefore || !fitsAfter : !fitsAfter && fitsBefore
-        readonly property int overlap: Style.space(2)
-        visible: root.openSub !== ""
-        width: Style.space(270)
-        x: keyCatcher.clampX(before ? card.x - width + overlap : card.x + card.width - overlap, width)
-        // Its first row level with the row that opened it.
-        y: keyCatcher.clampY(card.y + Style.space(28) + root.rootIndex * Style.space(32), height)
 
         Repeater {
           model: root.subRows
-          delegate: MenuRow {
+          delegate: MenuSegment {
             required property int index
             required property var modelData
-            icon: modelData.icon
-            text: modelData.text
-            detail: modelData.note ? modelData.note + "  " + modelData.key : modelData.key
+            icon: modelData.monitor ? modelData.icon || modelData.key : modelData.key
+            text: modelData.monitor ? modelData.text : modelData.icon
+            detail: modelData.note
             available: modelData.available
             selected: root.inSub && index === root.subIndex
-            gate: pointerGate
-            onPointed: {
-              hoverSwitch.stop()
-              root.inSub = true
-              root.subIndex = index
-            }
-            onTriggered: root.chooseSub(index)
+            innerRadius: menu.subInner
+            outerRadius: menu.subOuter
+            angle: menu.subRing.start + index * menu.subRing.sweep
+            sweep: menu.subRing.sweep
+            labelWidth: Style.space(84)
+          }
+        }
+
+        // The middle names the window, or the workspace or screen pointed at.
+        Rectangle {
+          id: hub
+          readonly property var row: root.inSub ? root.subRows[root.subIndex] || null : null
+          anchors.centerIn: parent
+          width: menu.hubRadius * 2
+          height: width
+          radius: width / 2
+          color: Commons.Color.menu.background
+          border.color: Commons.Color.menu.border
+          border.width: Math.max(1, Style.space(1))
+
+          Text {
+            anchors.centerIn: parent
+            width: Style.space(96)
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: hub.row ? hub.row.text : root.target ? root.target.title : ""
+            color: Commons.Color.menu.text
+            opacity: hub.row ? 1 : 0.6
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            font.family: Style.font.menuFamily
+            font.pixelSize: hub.row ? Style.font.body : Style.font.caption
           }
         }
       }
