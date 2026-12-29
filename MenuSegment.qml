@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import "Model.js" as Model
 
 // One segment of a ring of the window menu: an icon or number, a label, then a
-// dim detail (a shortcut key or a note). It fills the menu's square and draws
+// dim detail (a shortcut key or a note) or a workspace's map. It fills the menu's square and draws
 // around its middle. Pointer input is the menu's, as segments overlap as boxes.
 Item {
   id: segment
@@ -13,6 +13,8 @@ Item {
   property string icon: ""
   property string text: ""
   property string detail: ""
+  property var map: null             // see WorkspaceMap
+  property var iconFor: null
   property bool selected: false
   property bool available: true
   property real innerRadius: 0
@@ -60,8 +62,15 @@ Item {
     y: segment.middle.y - height / 2
     spacing: Style.space(2)
 
-    Label { text: segment.icon; font.pixelSize: Style.font.title * 1.4 }
+    Label { text: segment.icon; font.pixelSize: Style.font.title * (segment.map ? 1.15 : 1.4) }
     Label { text: segment.text; wrapMode: Text.WordWrap; maximumLineCount: 2 }
+    Loader {
+      anchors.horizontalCenter: parent.horizontalCenter
+      active: !!segment.map
+      visible: active
+      opacity: segment.available ? 1 : 0.4
+      sourceComponent: WorkspaceMap { map: segment.map; iconFor: segment.iconFor; ink: segment.ink }
+    }
     Label {
       text: segment.detail
       opacity: segment.available ? 0.5 : 0.4

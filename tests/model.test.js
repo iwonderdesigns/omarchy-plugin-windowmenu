@@ -71,3 +71,35 @@ test("segment paths", () => {
   assert.match(path, /^M .* Z$/)
   assert.ok(!path.includes("NaN"))
 })
+
+const client = (id, app, at, size, extra) => ({ workspace: { id }, class: app, at, size, mapped: true, hidden: false, floating: false, fullscreen: 0, focusHistoryID: 0, ...extra })
+
+test("windows are grouped by workspace, in drawing order", () => {
+  for (const raw of ["", "{}", "null", "[null, {}]"]) assert.deepEqual(M.parseClients(raw), {})
+  const by = M.parseClients(JSON.stringify([
+    client(3, "float", [0, 0], [1, 1], { floating: true, focusHistoryID: 5 }),
+    client(3, "new", [0, 0], [1, 1], { focusHistoryID: 1 }),
+    client(3, "old", [0, 0], [1, 1], { focusHistoryID: 2 }),
+    client(-98, "minimized", [0, 0], [1, 1]),
+    { ...client(4, "x", [0, 0], [1, 1]), workspace: { id: null } }
+  ]))
+  assert.deepEqual(Object.keys(by), ["3"])
+  assert.deepEqual(by[3].map(w => w.app), ["old", "new", "float"])
+  assert.deepEqual(M.apps([...by[3], by[3][0]]), ["new", "old", "float"])
+})
+
+test("a monitor's area is scaled, turned, and without the bar", () => {
+  const monitor = { x: 2400, y: 243, width: 1920, height: 1080, scale: 1.25 }
+  assert.deepEqual(M.monitorArea(monitor, { transform: 0, reserved: [0, 22, 0, 0] }), { x: 2400, y: 265, width: 1536, height: 842 })
+  assert.deepEqual(M.monitorArea(monitor, { transform: 1 }), { x: 2400, y: 243, width: 864, height: 1536 })
+  assert.equal(M.monitorArea(monitor, undefined).width, 1536)
+})
+
+test("windows are placed as fractions, cut to the screen", () => {
+  const area = { x: 100, y: 0, width: 200, height: 100 }
+  const at = (x, y, width, height, hidden) => M.arrangement([{ x, y, width, height, hidden: !!hidden }], area)
+  assert.deepEqual(at(200, 0, 100, 100), [{ x: 0.5, y: 0, width: 0.5, height: 1 }])
+  assert.deepEqual(at(50, 0, 100, 100), [{ x: 0, y: 0, width: 0.25, height: 1 }])
+  assert.deepEqual(at(400, 0, 100, 100), [])
+  assert.deepEqual(at(200, 0, 100, 100, true), [])
+})

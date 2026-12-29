@@ -26,6 +26,7 @@ Item {
   property string wantedAddress: ""  // {"address": "0x…"}: a window other than the active one
   property var target: null
   property var blocks: ({})
+  property var clients: ({})         // workspace id -> its windows, as of opening
   property string shortcut: ""
 
   property int rootIndex: 0
@@ -48,6 +49,7 @@ Item {
     root.loading = true
     windowProc.command = ["hyprctl", root.wantedAddress ? "clients" : "activewindow", "-j"]
     windowProc.running = true
+    clientsProc.running = true
   }
 
   function close() {
@@ -65,6 +67,12 @@ Item {
     id: windowProc
     stdout: StdioCollector { onStreamFinished: root.show(text) }
     onExited: function(code) { if (code !== 0 && root.loading) root.dismiss() }
+  }
+
+  Process {
+    id: clientsProc
+    command: ["hyprctl", "clients", "-j"]
+    stdout: StdioCollector { onStreamFinished: root.clients = Model.parseClients(text) }
   }
 
   function show(raw) {
@@ -113,23 +121,35 @@ Item {
   function workspaceRows(monitor) {
     if (!monitor) return []
     var base = root.firstWorkspace(monitor) - 1
-    var counts = {}
-    var toplevels = Hyprland.toplevels.values
-    for (var i = 0; i < toplevels.length; i++) {
-      var workspace = toplevels[i].workspace
-      if (workspace) counts[workspace.id] = (counts[workspace.id] || 0) + 1
-    }
+    var area = Model.monitorArea(monitor, monitor.lastIpcObject)
     var rows = []
     for (var slot = 1; slot <= Model.SLOTS; slot++) {
-      var count = counts[base + slot] || 0
+      var windows = root.clients[base + slot] || []
+      var count = windows.length
       var here = !!root.target && root.target.workspaceId === base + slot
       rows.push({
-        slot: slot, key: String(slot % 10), icon: here ? "󰄬" : "", available: !here,
+        slot: slot, key: String(slot % 10) + (here ? " 󰄬" : ""), available: !here,
+        map: { aspect: area.width / area.height, windows: Model.arrangement(windows, area), apps: Model.apps(windows) },
         text: strings.t("workspace").arg(Commons.I18n.formatNumber(slot)),
         note: count ? strings.tn("windows", count).arg(Commons.I18n.formatNumber(count)) : ""
       })
     }
     return rows
+  }
+
+  function iconFor(appClass) {
+    // Read so that icons are looked up again once the app list has loaded.
+    var appsRevision = DesktopEntries.applications.values.length
+    var entry = DesktopEntries.heuristicLookup(appClass)
+    var candidates = [entry ? entry.icon : "", appClass, appClass.toLowerCase(),
+      appClass.indexOf("org.omarchy.") === 0 ? "omarchy" : ""]
+    for (var i = 0; i < candidates.length; i++) {
+      if (!candidates[i]) continue
+      if (candidates[i].charAt(0) === "/") return Util.fileUrl(candidates[i])
+      var themed = Quickshell.iconPath(candidates[i], true)
+      if (themed) return themed
+    }
+    return Quickshell.iconPath("application-x-executable", true)
   }
 
   readonly property var screenRows: {
@@ -433,7 +453,7 @@ Item {
         readonly property real subInner: Style.space(170)
         readonly property real subOuter: Style.space(272)
         readonly property real slotsInner: Style.space(278)
-        readonly property real slotsOuter: Style.space(356)
+        readonly property real slotsOuter: Style.space(382)
         readonly property real rootSweep: 360 / root.rootRows.length
         readonly property var subRing: Model.outerRing(root.subRows.length, -90 + root.rootIndex * rootSweep)
         readonly property var slotsRing: Model.outerRing(root.slotRows.length, -90)
@@ -492,9 +512,11 @@ Item {
           delegate: MenuSegment {
             required property int index
             required property var modelData
-            icon: modelData.monitor ? modelData.icon || modelData.key : modelData.key
-            text: modelData.monitor ? modelData.text : modelData.icon
-            detail: modelData.note
+            icon: modelData.icon || modelData.key
+            text: modelData.monitor ? modelData.text : ""
+            detail: modelData.monitor ? modelData.note : ""
+            map: modelData.map || null
+            iconFor: root.iconFor
             available: modelData.available
             selected: root.inSub && index === root.subIndex
             innerRadius: menu.subInner
@@ -511,8 +533,8 @@ Item {
             required property int index
             required property var modelData
             icon: modelData.key
-            text: modelData.icon
-            detail: modelData.note
+            map: modelData.map
+            iconFor: root.iconFor
             available: modelData.available
             selected: root.inSlots && index === root.slotIndex
             innerRadius: menu.slotsInner
@@ -536,19 +558,35 @@ Item {
           border.color: Commons.Color.menu.border
           border.width: Math.max(1, Style.space(1))
 
-          Text {
+          Column {
             anchors.centerIn: parent
-            width: Style.space(96)
-            horizontalAlignment: Text.AlignHCenter
-            textFormat: Text.PlainText
-            text: hub.row ? hub.row.text : root.target ? root.target.title : ""
-            color: Commons.Color.menu.text
-            opacity: hub.row ? 1 : 0.6
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideRight
-            font.family: Style.font.menuFamily
-            font.pixelSize: hub.row ? Style.font.body : Style.font.caption
+            spacing: Style.space(2)
+
+            Text {
+              width: Style.space(96)
+              horizontalAlignment: Text.AlignHCenter
+              textFormat: Text.PlainText
+              text: hub.row ? hub.row.text : root.target ? root.target.title : ""
+              color: Commons.Color.menu.text
+              opacity: hub.row ? 1 : 0.6
+              wrapMode: Text.Wrap
+              maximumLineCount: 3
+              elide: Text.ElideRight
+              font.family: Style.font.menuFamily
+              font.pixelSize: hub.row ? Style.font.body : Style.font.caption
+            }
+            Text {
+              width: Style.space(96)
+              horizontalAlignment: Text.AlignHCenter
+              textFormat: Text.PlainText
+              visible: text !== ""
+              text: hub.row ? hub.row.note : ""
+              color: Commons.Color.menu.text
+              opacity: 0.6
+              elide: Text.ElideRight
+              font.family: Style.font.menuFamily
+              font.pixelSize: Style.font.caption
+            }
           }
         }
       }

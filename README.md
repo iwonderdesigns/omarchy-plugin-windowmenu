@@ -12,11 +12,11 @@ Press **Super+Shift+E** for a radial menu over the active window:
 | Full Screen | F | Toggles full screen |
 | Close | C | Closes the window |
 
-Workspaces and screens open in a second ring around the first, and a screen's own workspaces in a third:
+Workspaces and screens open in a second ring around the first, and a screen's own workspaces in a third. Each workspace shows a small map of its windows and the icons of their apps:
 
 | Move to Workspace | Move to Screen |
 |---|---|
-| ![Ten workspaces in a ring around the actions](docs/screenshots/workspaces.png) | ![Two screens beside Move to Screen, and a ring of the chosen screen's workspaces around them](docs/screenshots/screens.png) |
+| ![Ten workspaces in a ring around the actions, each with a map of its windows and app icons](docs/screenshots/workspaces.png) | ![Three screens beside Move to Screen, and a ring of the chosen screen's workspaces around them](docs/screenshots/screens.png) |
 
 The mouse works too, as do the arrow keys: Left and Right go round a ring, Up moves out a ring and Down back in, and Enter chooses. Esc or a click in the middle goes back a level. The shortcut pressed again, or a click outside, closes the menu.
 

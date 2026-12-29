@@ -46,6 +46,66 @@ function parseWindow(raw, address) {
   }
 }
 
+// Workspace id -> its windows, from `hyprctl clients -j`, in the order to draw
+// them: tiled, floating, then full screen, the last used on top of its kind.
+function parseClients(raw) {
+  var data
+  try { data = JSON.parse(raw) } catch (e) { return {} }
+  if (!Array.isArray(data)) return {}
+  var workspaces = {}
+  data.forEach(function(w) {
+    if (!w || w.mapped === false || !w.workspace || !(w.workspace.id > 0)
+      || !Array.isArray(w.at) || !Array.isArray(w.size)) return
+    var id = w.workspace.id
+    if (!workspaces[id]) workspaces[id] = []
+    workspaces[id].push({
+      app: String(w["class"] || w.initialClass || "").slice(0, 200),
+      x: Number(w.at[0]), y: Number(w.at[1]), width: Number(w.size[0]), height: Number(w.size[1]),
+      hidden: w.hidden === true,  // behind another tab of its group
+      layer: Number(w.fullscreen) > 0 ? 2 : w.floating ? 1 : 0,
+      age: Number(w.focusHistoryID) || 0
+    })
+  })
+  for (var key in workspaces) workspaces[key].sort(function(a, b) { return a.layer - b.layer || b.age - a.age })
+  return workspaces
+}
+
+// The part of the layout windows can use on a monitor, in the units windows are
+// placed in: turned and scaled, without the bar.
+function monitorArea(monitor, ipc) {
+  var scale = monitor.scale > 0 ? monitor.scale : 1
+  var turned = ipc && Number(ipc.transform) % 2 === 1
+  var width = (turned ? monitor.height : monitor.width) / scale
+  var height = (turned ? monitor.width : monitor.height) / scale
+  var reserved = ipc && Array.isArray(ipc.reserved) && ipc.reserved.length === 4 ? ipc.reserved.map(Number) : [0, 0, 0, 0]
+  return {
+    x: monitor.x + reserved[0], y: monitor.y + reserved[1],
+    width: Math.max(1, width - reserved[0] - reserved[2]), height: Math.max(1, height - reserved[1] - reserved[3])
+  }
+}
+
+// Where windows are within an area, as fractions of it. What reaches outside is
+// cut off, and a window wholly outside, scrolled out of view, is left out.
+function arrangement(windows, area) {
+  function within(value) { return Math.max(0, Math.min(1, value)) }
+  return windows.filter(function(w) { return !w.hidden }).map(function(w) {
+    var left = within((w.x - area.x) / area.width)
+    var top = within((w.y - area.y) / area.height)
+    return {
+      x: left, y: top,
+      width: within((w.x + w.width - area.x) / area.width) - left,
+      height: within((w.y + w.height - area.y) / area.height) - top
+    }
+  }).filter(function(w) { return w.width > 0 && w.height > 0 })
+}
+
+// The apps with a window here, each once, the last used first.
+function apps(windows) {
+  return windows.slice().sort(function(a, b) { return a.age - b.age })
+    .map(function(w) { return w.app })
+    .filter(function(app, index, all) { return app && all.indexOf(app) === index })
+}
+
 // Connector -> block of ten workspaces, from Omarchy's state file. Every
 // monitor has workspaces 1-10 of its own; see default/hypr/monitor-workspaces.lua.
 function parseBlocks(text) {
@@ -138,7 +198,8 @@ if (typeof module !== "undefined") {
   module.exports = {
     DEFAULT_SHORTCUT: DEFAULT_SHORTCUT, SLOTS: SLOTS,
     normalizeShortcut: normalizeShortcut, parseShortcut: parseShortcut, validAddress: validAddress,
-    parseWindow: parseWindow, parseBlocks: parseBlocks, blockFor: blockFor, monitorLabel: monitorLabel,
+    parseWindow: parseWindow, parseClients: parseClients, monitorArea: monitorArea,
+    arrangement: arrangement, apps: apps, parseBlocks: parseBlocks, blockFor: blockFor, monitorLabel: monitorLabel,
     isInternal: isInternal, validMonitor: validMonitor, moveToWorkspace: moveToWorkspace,
     toggleFullscreen: toggleFullscreen, closeWindow: closeWindow,
     polar: polar, outerRing: outerRing, segmentAt: segmentAt, segmentPath: segmentPath
