@@ -7,18 +7,18 @@ Press **Super+Shift+E** for a radial menu over the active window:
 | Segment | Key | What it does |
 |---|---|---|
 | Move to Workspace | W, then 1–9 or 0 | Moves the window to one of its monitor's ten workspaces and follows it |
-| Move to Screen | S, then 1–9 | Moves it to the workspace another monitor is showing. Greyed out with a single monitor |
+| Move to Screen | S, then 1–9, then 1–9 or 0 | Moves it to one of another monitor's ten workspaces. Press Enter after picking the monitor for the workspace it is showing. Greyed out with a single monitor |
 | Minimize | M | Sends it to the dock, as Super+M does |
 | Full Screen | F | Toggles full screen |
 | Close | C | Closes the window |
 
-Workspaces and screens open in a second ring around the first:
+Workspaces and screens open in a second ring around the first, and a screen's own workspaces in a third:
 
 | Move to Workspace | Move to Screen |
 |---|---|
-| ![Ten workspaces in a ring around the actions](docs/screenshots/workspaces.png) | ![Three screens fanned out beside Move to Screen](docs/screenshots/screens.png) |
+| ![Ten workspaces in a ring around the actions](docs/screenshots/workspaces.png) | ![Two screens beside Move to Screen, and a ring of the chosen screen's workspaces around them](docs/screenshots/screens.png) |
 
-The mouse works too, as do the arrow keys: Left and Right go round a ring, Up moves out to the second ring and Down back in, and Enter chooses. Esc or a click in the middle goes back a level. The shortcut pressed again, or a click outside, closes the menu.
+The mouse works too, as do the arrow keys: Left and Right go round a ring, Up moves out a ring and Down back in, and Enter chooses. Esc or a click in the middle goes back a level. The shortcut pressed again, or a click outside, closes the menu.
 
 ## Install
 

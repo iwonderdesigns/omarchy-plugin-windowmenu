@@ -8,8 +8,8 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// A radial menu over the active window: actions in a ring, and the workspaces or
-// screens to move to in a second ring around it. The shortcut summons it, and again to close.
+// A radial menu over the active window: actions in a ring, the workspaces or screens to
+// move to in a second ring around it, and a screen's workspaces in a third. The shortcut summons it, and again to close.
 // The window is looked up once, on opening, and every action names it by
 // address, so nothing that takes focus meanwhile can be hit instead.
 //
@@ -31,7 +31,10 @@ Item {
   property int rootIndex: 0
   property int subIndex: 0
   property string openSub: ""        // "", "workspace" or "screen"
-  property bool inSub: false         // whether the keyboard is in the submenu
+  property bool inSub: false         // whether the keyboard is in the submenu, or further out
+  property int slotIndex: 0
+  property string openScreen: ""     // the screen whose workspaces are in the third ring
+  property bool inSlots: false       // whether the keyboard is in the third ring
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -70,9 +73,7 @@ Item {
     root.target = Model.parseWindow(raw, root.wantedAddress)
     if (!root.target) { root.dismiss(); return }
     root.rootIndex = 0
-    root.openSub = ""
-    root.inSub = false
-    pointerGate.reset()
+    root.leaveSub()
     root.opened = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
@@ -100,10 +101,18 @@ Item {
     ]
   }
 
-  readonly property var workspaceRows: {
-    if (!root.monitor) return []
-    var active = root.monitor.activeWorkspace ? root.monitor.activeWorkspace.id : -1
-    var base = Model.blockFor(root.blocks, root.monitor.name, active) * Model.SLOTS
+  function monitorNamed(name) {
+    return Hyprland.monitors.values.find(function(monitor) { return monitor.name === name }) || null
+  }
+
+  function firstWorkspace(monitor) {
+    var active = monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
+    return Model.blockFor(root.blocks, monitor.name, active) * Model.SLOTS + 1
+  }
+
+  function workspaceRows(monitor) {
+    if (!monitor) return []
+    var base = root.firstWorkspace(monitor) - 1
     var counts = {}
     var toplevels = Hyprland.toplevels.values
     for (var i = 0; i < toplevels.length; i++) {
@@ -137,8 +146,10 @@ Item {
     })
   }
 
-  readonly property var subRows: root.openSub === "workspace" ? root.workspaceRows
+  readonly property var subRows: root.openSub === "workspace" ? root.workspaceRows(root.monitor)
     : root.openSub === "screen" ? root.screenRows : []
+
+  readonly property var slotRows: root.openScreen ? root.workspaceRows(root.monitorNamed(root.openScreen)) : []
 
   // --- Choosing -----------------------------------------------------------
 
@@ -154,55 +165,97 @@ Item {
   function step(delta) {
     pointerGate.reset()
     hoverSwitch.stop()
+    if (root.inSlots) { root.slotIndex = root.nextRow(root.slotRows, root.slotIndex, delta); return }
+    root.openScreen = ""
     if (root.inSub) { root.subIndex = root.nextRow(root.subRows, root.subIndex, delta); return }
     root.openSub = ""
     root.rootIndex = root.nextRow(root.rootRows, root.rootIndex, delta)
   }
 
   function enterSub(id) {
-    pointerGate.reset()
-    hoverSwitch.stop()
+    root.leaveSub()
     root.openSub = id
     root.subIndex = root.nextRow(root.subRows, -1, 1)
     root.inSub = true
   }
 
-  function leaveSub() {
+  // Starts on the workspace the screen is showing, so choosing twice moves there.
+  function enterSlots(index) {
     pointerGate.reset()
+    hoverSwitch.stop()
+    root.subIndex = index
+    root.inSub = true
+    root.openScreen = root.subRows[index].monitor
+    var monitor = root.monitorNamed(root.openScreen)
+    var shown = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id - root.firstWorkspace(monitor) : -1
+    root.slotIndex = shown >= 0 && shown < Model.SLOTS ? shown : 0
+    root.inSlots = true
+  }
+
+  function leaveSlots() {
+    pointerGate.reset()
+    hoverSwitch.stop()
+    root.inSlots = false
+    root.openScreen = ""
+  }
+
+  function leaveSub() {
+    root.leaveSlots()
     root.inSub = false
     root.openSub = ""
   }
 
-  function pointRoot(index) {
-    var row = root.rootRows[index]
-    if (root.openSub && row.id !== root.openSub) {
-      // The way to the submenu may cross other rows, so give it a moment.
+  function back() {
+    if (root.inSlots) root.leaveSlots()
+    else if (root.openSub) root.leaveSub()
+    else return false
+    return true
+  }
+
+  // Pointing at a segment opens what it leads to. The way to an open ring may
+  // cross other segments, so switching to another one takes a moment.
+  function point(ring, index) {
+    var switches = ring === "root" ? root.openSub && root.rootRows[index].id !== root.openSub
+      : ring === "sub" ? root.openScreen && root.subRows[index].monitor !== root.openScreen : false
+    if (switches) {
+      hoverSwitch.ring = ring
       hoverSwitch.index = index
       hoverSwitch.restart()
       return
     }
     hoverSwitch.stop()
-    root.applyPoint(index)
+    root.applyPoint(ring, index)
   }
 
-  function applyPoint(index) {
+  function applyPoint(ring, index) {
+    if (ring === "slots") {
+      root.inSub = true
+      root.inSlots = true
+      root.slotIndex = index
+      return
+    }
+    root.inSlots = false
+    if (ring === "sub") {
+      var target = root.subRows[index]
+      if (!target) return
+      root.inSub = true
+      root.subIndex = index
+      root.openScreen = target.monitor && target.available ? target.monitor : ""
+      return
+    }
     var row = root.rootRows[index]
     root.rootIndex = index
     root.inSub = false
+    root.openScreen = ""
     root.openSub = row.submenu && row.available ? row.id : ""
-  }
-
-  function pointSub(index) {
-    hoverSwitch.stop()
-    root.inSub = true
-    root.subIndex = index
   }
 
   Timer {
     id: hoverSwitch
+    property string ring: ""
     property int index: 0
     interval: 180
-    onTriggered: root.applyPoint(index)
+    onTriggered: root.applyPoint(ring, index)
   }
 
   function chooseRoot(index) {
@@ -220,12 +273,19 @@ Item {
   function chooseSub(index) {
     var row = root.subRows[index]
     if (!row || !row.available) return
+    if (row.monitor) root.enterSlots(index)
+    else root.moveTo(root.monitor.name, row.slot)
+  }
+
+  function chooseSlot(index) {
+    var row = root.slotRows[index]
+    if (row && row.available) root.moveTo(root.openScreen, row.slot)
+  }
+
+  function moveTo(monitorName, slot) {
     var address = root.target.address
-    var monitorName = row.monitor || root.monitor.name
     root.dismiss()
-    if (!Model.validMonitor(monitorName)) return
-    Hyprland.dispatch(row.monitor ? Model.moveToMonitor(address, monitorName)
-      : Model.moveToWorkspace(address, monitorName, row.slot))
+    if (Model.validMonitor(monitorName)) Hyprland.dispatch(Model.moveToWorkspace(address, monitorName, slot))
   }
 
   // Omarchy's own minimize, which does nothing while the dock is off.
@@ -302,7 +362,8 @@ Item {
       property var hit: ({ ring: "", index: -1 })
       property var pressedHit: null
       readonly property var row: hit.ring === "root" ? root.rootRows[hit.index]
-        : hit.ring === "sub" ? root.subRows[hit.index] : null
+        : hit.ring === "sub" ? root.subRows[hit.index]
+        : hit.ring === "slots" ? root.slotRows[hit.index] : null
       anchors.fill: parent
       hoverEnabled: true
       acceptedButtons: Qt.AllButtons
@@ -311,11 +372,8 @@ Item {
       onPositionChanged: function(mouse) {
         hit = menu.hitTest(mouse.x, mouse.y)
         if (!pointerGate.moved(pointer, mouse)) return
-        if (hit.ring === "root") root.pointRoot(hit.index)
-        else {
-          hoverSwitch.stop()
-          if (hit.ring === "sub") root.pointSub(hit.index)
-        }
+        if (hit.index >= 0) root.point(hit.ring, hit.index)
+        else hoverSwitch.stop()
       }
       onPressed: function(mouse) {
         pressedHit = menu.hitTest(mouse.x, mouse.y)
@@ -327,7 +385,8 @@ Item {
           || at.ring !== pressedHit.ring || at.index !== pressedHit.index) return
         if (at.ring === "root") root.chooseRoot(at.index)
         else if (at.ring === "sub") root.chooseSub(at.index)
-        else if (at.ring === "hub" && root.openSub) root.leaveSub()
+        else if (at.ring === "slots") root.chooseSlot(at.index)
+        else if (at.ring === "hub") root.back()
       }
     }
 
@@ -344,21 +403,23 @@ Item {
         var key = event.key  // not readingKey: clockwise is the same in every language
         event.accepted = true
         if (key === Qt.Key_Escape) {
-          if (root.inSub) root.leaveSub()
-          else root.dismiss()
+          if (!root.back()) root.dismiss()
         } else if (key === Qt.Key_Right || key === Qt.Key_Tab) root.step(1)
         else if (key === Qt.Key_Left || key === Qt.Key_Backtab) root.step(-1)
-        else if (key === Qt.Key_Down) { if (root.inSub) root.leaveSub() }
+        else if (key === Qt.Key_Down) root.back()
         else if (key === Qt.Key_Up) {
-          if (!root.inSub && root.rootRows[root.rootIndex].submenu) root.chooseRoot(root.rootIndex)
+          if (root.openSub === "screen" && root.inSub && !root.inSlots) root.chooseSub(root.subIndex)
+          else if (!root.inSub && root.rootRows[root.rootIndex].submenu) root.chooseRoot(root.rootIndex)
         } else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
           if (event.isAutoRepeat) return
-          if (root.inSub) root.chooseSub(root.subIndex)
+          if (root.inSlots) root.chooseSlot(root.slotIndex)
+          else if (root.inSub) root.chooseSub(root.subIndex)
           else root.chooseRoot(root.rootIndex)
         } else if (!event.isAutoRepeat && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
-          // Digits pick from the submenu as soon as it shows, letters from the menu.
-          var index = root.keyRow(root.subRows, event.text)
-          if (index >= 0) root.chooseSub(index)
+          // Digits pick from the outermost ring as soon as it shows, letters from the menu.
+          var index = root.keyRow(root.openScreen ? root.slotRows : root.subRows, event.text)
+          if (index >= 0 && root.openScreen) root.chooseSlot(index)
+          else if (index >= 0) root.chooseSub(index)
           else root.chooseRoot(root.keyRow(root.rootRows, event.text))
         }
       }
@@ -371,20 +432,24 @@ Item {
         readonly property real rootOuter: Style.space(164)
         readonly property real subInner: Style.space(170)
         readonly property real subOuter: Style.space(272)
+        readonly property real slotsInner: Style.space(278)
+        readonly property real slotsOuter: Style.space(356)
         readonly property real rootSweep: 360 / root.rootRows.length
         readonly property var subRing: Model.outerRing(root.subRows.length, -90 + root.rootIndex * rootSweep)
-        // Sized for both rings, so opening the outer one moves nothing.
+        readonly property var slotsRing: Model.outerRing(root.slotRows.length, -90)
+        // Sized for every ring, so opening one moves nothing.
         readonly property real shrink: Math.min(1, Math.max(0.1,
           (Math.min(panel.width, panel.height) - 2 * keyCatcher.margin) / width))
         readonly property real inset: width * (1 - shrink) / 2
 
-        width: subOuter * 2 + Style.space(2)
+        width: slotsOuter * 2 + Style.space(2)
         height: width
         scale: shrink
         x: keyCatcher.clampX(win.x - (root.monitor ? root.monitor.x : 0) + win.width / 2 - width * shrink / 2, width * shrink) - inset
         y: keyCatcher.clampY(win.y - (root.monitor ? root.monitor.y : 0) + win.height / 2 - height * shrink / 2, height * shrink) - inset
 
-        // What is at a point of the panel: ring "hub", "root", "sub", or "" outside.
+        // What is at a point of the panel: ring "hub", "root", "sub", "slots",
+        // "gap" for the space a ring encloses, or "" outside.
         function hitTest(px, py) {
           var point = menu.mapFromItem(pointer, px, py)
           var dx = point.x - width / 2
@@ -396,6 +461,10 @@ Item {
           if (root.openSub && distance <= subOuter) {
             var index = Model.segmentAt(dx, dy, subRing.start, subRing.sweep, root.subRows.length)
             if (index >= 0) return { ring: "sub", index: index }
+          }
+          if (root.openScreen && distance <= slotsOuter) {
+            if (distance < slotsInner) return { ring: "gap", index: -1 }
+            return { ring: "slots", index: Model.segmentAt(dx, dy, slotsRing.start, slotsRing.sweep, root.slotRows.length) }
           }
           return { ring: "", index: -1 }
         }
@@ -436,10 +505,29 @@ Item {
           }
         }
 
+        Repeater {
+          model: root.slotRows
+          delegate: MenuSegment {
+            required property int index
+            required property var modelData
+            icon: modelData.key
+            text: modelData.icon
+            detail: modelData.note
+            available: modelData.available
+            selected: root.inSlots && index === root.slotIndex
+            innerRadius: menu.slotsInner
+            outerRadius: menu.slotsOuter
+            angle: menu.slotsRing.start + index * menu.slotsRing.sweep
+            sweep: menu.slotsRing.sweep
+            labelWidth: Style.space(84)
+          }
+        }
+
         // The middle names the window, or the workspace or screen pointed at.
         Rectangle {
           id: hub
-          readonly property var row: root.inSub ? root.subRows[root.subIndex] || null : null
+          readonly property var row: root.inSlots ? root.slotRows[root.slotIndex] || null
+            : root.inSub ? root.subRows[root.subIndex] || null : null
           anchors.centerIn: parent
           width: menu.hubRadius * 2
           height: width

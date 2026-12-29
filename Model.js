@@ -81,7 +81,7 @@ function polar(center, radius, angle) {
   return { x: center + radius * Math.cos(radians), y: center + radius * Math.sin(radians) }
 }
 
-// The outer ring: all the way round from the top when it is full, otherwise a
+// A ring around another: all the way round from the top when it is full, otherwise a
 // fan around the segment that opened it.
 function outerRing(count, parentAngle) {
   var sweep = Math.min(36, 360 / Math.max(1, count))
@@ -126,10 +126,6 @@ function moveToWorkspace(address, monitorName, slot) {
     + 'hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), follow = true, ' + target(address) + ' })) end'
 }
 
-function moveToMonitor(address, monitorName) {
-  return 'hl.dsp.window.move({ monitor = "' + monitorName + '", follow = true, ' + target(address) + ' })'
-}
-
 function toggleFullscreen(address) {
   return 'hl.dsp.window.fullscreen({ mode = "fullscreen", ' + target(address) + ' })'
 }
@@ -144,7 +140,7 @@ if (typeof module !== "undefined") {
     normalizeShortcut: normalizeShortcut, parseShortcut: parseShortcut, validAddress: validAddress,
     parseWindow: parseWindow, parseBlocks: parseBlocks, blockFor: blockFor, monitorLabel: monitorLabel,
     isInternal: isInternal, validMonitor: validMonitor, moveToWorkspace: moveToWorkspace,
-    moveToMonitor: moveToMonitor, toggleFullscreen: toggleFullscreen, closeWindow: closeWindow,
+    toggleFullscreen: toggleFullscreen, closeWindow: closeWindow,
     polar: polar, outerRing: outerRing, segmentAt: segmentAt, segmentPath: segmentPath
   }
 }
